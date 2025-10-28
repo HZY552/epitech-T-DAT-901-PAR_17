@@ -17,7 +17,7 @@ services:
       - crypto-network
 
   kafka:
-    image: confluentinc/cp-kafka:latest
+    image: confluentinc/cp-kafka:7.5.0
     container_name: crypto-kafka
     depends_on:
       - zookeeper
@@ -55,7 +55,7 @@ services:
     ports:
       - "27017:27017"
     environment:
-      MONGO_INITDB_ROOT_USERNAME: ${MONGODB_USER:-cryptoviz_user}
+      MONGO_INITDB_ROOT_USERNAME: ${MONGODB_USER:-cryptovizuser}
       MONGO_INITDB_ROOT_PASSWORD: ${MONGODB_PASSWORD:REDACTED
       MONGO_INITDB_DATABASE: ${MONGODB_DATABASE:-cryptoviz}
     volumes:
@@ -79,6 +79,11 @@ services:
       - redis-data:/data
     networks:
       - crypto-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
 
   # ===== DATA COLLECTION SERVICE (Python + asyncio + ccxt) =====
   data-collector:
@@ -125,7 +130,7 @@ services:
     container_name: crypto-data-processor
     restart: always
     ports:
-      - "${DATA_PROCESSOR_PORT:-8002}:8000"
+      - "${DATA_PROCESSOR_PORT:-8002}:8002"
     environment:
       - PYTHONPATH=/app
       - KAFKA_BROKERS=${KAFKA_BROKERS:-kafka:29092}
@@ -153,7 +158,7 @@ services:
       - crypto-network
     mem_limit: 1g
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      test: ["CMD", "curl", "-f", "http://localhost:8002/health"]
       interval: 30s
       timeout: 10s
       retries: 3
