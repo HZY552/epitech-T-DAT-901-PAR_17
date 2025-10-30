@@ -9,7 +9,7 @@ from typing import Dict, List, Optional, Any
 import logging
 
 import ccxt.async_support as ccxt
-import aioredis
+import redis.asyncio as aioredis
 from aiokafka import AIOKafkaProducer
 
 from .config import Settings
@@ -57,13 +57,30 @@ class DataCollector:
                 decode_responses=True
             )
 
-            # Initialize Kafka producer
-            self.kafka_producer = AIOKafkaProducer(
-                bootstrap_servers=self.settings.kafka_brokers,
-                client_id=self.settings.kafka_client_id,
-                value_serializer=lambda v: v.encode('utf-8') if isinstance(v, str) else v
-            )
-            await self.kafka_producer.start()
+            # Initialize Kafka producer with retry logic
+            max_retries = 5
+            retry_delay = 2
+            for attempt in range(max_retries):
+                try:
+                    self.kafka_producer = AIOKafkaProducer(
+                        bootstrap_servers=self.settings.kafka_brokers,
+                        client_id=self.settings.kafka_client_id,
+                        value_serializer=lambda v: v.encode('utf-8') if isinstance(v, str) else v
+                    )
+                    await self.kafka_producer.start()
+                    self.logger.info(f"Connected to Kafka at {self.settings.kafka_brokers}")
+                    break
+                except Exception as e:
+                    if attempt < max_retries - 1:
+                        self.logger.warning(
+                            f"Failed to connect to Kafka (attempt {attempt + 1}/{max_retries}): {e}. "
+                            f"Retrying in {retry_delay}s..."
+                        )
+                        await asyncio.sleep(retry_delay)
+                        retry_delay *= 2  # Exponential backoff
+                    else:
+                        self.logger.error(f"Failed to connect to Kafka after {max_retries} attempts")
+                        raise
 
             # Initialize rate limiter
             self.rate_limiter = RateLimiter(
@@ -229,16 +246,19 @@ class DataCollector:
     async def _send_to_kafka(self, data: MarketData):
         """Send data to Kafka"""
         try:
+            import json
+
+            # Use Pydantic's model_dump with mode='json' to handle datetime serialization
             message = {
                 "type": "market_data",
-                "data": data.dict(),
+                "data": data.model_dump(mode='json'),
                 "timestamp": datetime.utcnow().isoformat()
             }
 
             await self.kafka_producer.send(
                 self.settings.kafka_topic_raw_data,
-                key=f"{data.exchange}_{data.symbol}",
-                value=str(message).encode()
+                key=f"{data.exchange}_{data.symbol}".encode('utf-8'),
+                value=json.dumps(message).encode('utf-8')
             )
 
         except Exception as e:

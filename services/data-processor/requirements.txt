@@ -2,6 +2,7 @@
 fastapi==0.104.1
 uvicorn[standard]==0.24.0
 pydantic==2.5.0
+pydantic-settings==2.1.0
 python-dotenv==1.0.0
 
 # Data processing
@@ -11,8 +12,10 @@ scipy==1.11.4
 scikit-learn==1.3.2
 
 # Technical indicators
-ta-lib==0.4.28
-pandas-ta==0.3.14b
+# Note: TA-Lib and pandas-ta require system libraries or are not available on PyPI
+# We implement technical indicators manually using pandas and numpy
+# ta-lib==0.4.28
+# pandas-ta>=0.3.14b0
 
 # Kafka
 aiokafka==0.10.0
@@ -24,7 +27,6 @@ pymongo==4.6.0
 
 # Redis
 redis[hiredis]==5.0.1
-aioredis==2.0.1
 
 # Time series
 arrow==1.3.0
