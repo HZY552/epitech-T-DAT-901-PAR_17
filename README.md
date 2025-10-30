@@ -94,6 +94,13 @@ docker-compose ps
 - **Data Collector**: http://localhost:8001
 - **Data Processor**: http://localhost:8002
 
+### 5. Visualize Collected Data
+
+```bash
+# Display real-time stats and data in terminal
+./view_data.sh
+```
+
 ##  Project Structure
 
 ```
@@ -112,6 +119,7 @@ T-DAT-901-PAR_17/
 │   │   ├── src/
 │   │   │   ├── processor.py     # Analytics processing
 │   │   │   ├── indicators.py    # Technical indicators
+│   │   │   ├── config.py        # Configuration management
 │   │   │   └── models.py        # Data models
 │   │   ├── requirements.txt
 │   │   └── main.py
@@ -140,6 +148,7 @@ T-DAT-901-PAR_17/
 ├── scripts/
 │   └── setup.sh            # Automated setup script
 ├── docs/                   # Documentation
+├── view_data.sh            # 📊 Terminal data visualization script
 ├── docker-compose.yml      # Multi-service orchestration
 ├── .env.example           # Environment variables template
 └── README.md              # This file
@@ -254,6 +263,131 @@ npm test
 - `GET /api/health` - Frontend health check
 - Real-time WebSocket connection to backend
 
+## 📊 Data Visualization & Monitoring
+
+### MongoDB Collections
+
+The application stores data in three main collections:
+
+1. **processed_data**: Processed market data with technical indicators
+   - Symbol, exchange, timestamp
+   - Raw OHLCV data (Open, High, Low, Close, Volume)
+   - Technical indicators (RSI, MACD, Bollinger Bands, Moving Averages)
+   - Market analytics and trend analysis
+   - Alert flags
+
+2. **analytics**: Aggregated analytics and market insights
+   - Time-series analytics
+   - Price trends and volatility metrics
+   - Market confidence scores
+   - Volume analysis
+
+3. **alerts**: Generated trading alerts and notifications
+   - Alert type (RSI oversold/overbought, MACD crossover, Bollinger breakout, volume spike, price change)
+   - Symbol and exchange
+   - Alert message and severity
+   - Timestamp
+
+### Visualization Tools
+
+#### 1. Terminal Dashboard (`view_data.sh`)
+Display real-time statistics and data directly in your terminal:
+
+```bash
+# Run the visualization script
+./view_data.sh
+```
+
+**Features**:
+- Service status (Data Collector & Processor)
+- MongoDB collection document counts
+- Current cryptocurrency prices for all tracked symbols
+- Latest 5 alerts
+- Statistics by symbol (count, avg, min, max prices)
+
+**Tracked Symbols**:
+- BTC/USDT (Bitcoin)
+- ETH/USDT (Ethereum)
+- BNB/USDT (Binance Coin)
+- SOL/USDT (Solana)
+- ADA/USDT (Cardano)
+
+**Exchanges**:
+- Binance
+- Kraken
+- OKX
+
+#### 2. MongoDB Compass (Recommended for detailed exploration)
+
+MongoDB Compass is the official GUI tool for MongoDB:
+
+**Installation:**
+- Download from: https://www.mongodb.com/try/download/compass
+
+**Connection String:**
+```
+mongodb://REDACTED
+```
+
+**Features:**
+- Visual exploration of all collections
+- Query builder interface
+- Aggregation pipeline builder
+- Real-time performance metrics
+- Export data to JSON/CSV
+
+### Direct MongoDB Queries
+
+Access MongoDB directly for custom queries:
+
+```bash
+# Connect to MongoDB container
+docker exec -it crypto-mongodb mongosh -u username -p password --authenticationDatabase admin cryptoviz
+
+# Example queries:
+# Count documents
+db.processed_data.countDocuments()
+db.analytics.countDocuments()
+db.alerts.countDocuments()
+
+# Get latest price for BTC
+db.processed_data.find({symbol: "BTC/USDT"}).sort({timestamp: -1}).limit(1)
+
+# Get all alerts for a symbol
+db.alerts.find({symbol: "ETH/USDT"}).sort({timestamp: -1})
+
+# Get analytics with aggregation
+db.processed_data.aggregate([
+  {$group: {
+    _id: "$symbol",
+    avg_price: {$avg: "$raw_data.close"},
+    count: {$sum: 1}
+  }}
+])
+```
+
+### Service Health Checks
+
+Check the status of all services:
+
+```bash
+# Data Collector status
+curl http://localhost:8001/status | python -m json.tool
+
+# Data Processor status
+curl http://localhost:8002/status | python -m json.tool
+
+# API Backend health
+curl http://localhost:3002/api/health
+
+# Check all Docker services
+docker-compose ps
+
+# View service logs in real-time
+docker-compose logs -f data-collector
+docker-compose logs -f data-processor
+```
+
 ## 🐳 Docker Services
 
 ### Infrastructure
@@ -273,10 +407,41 @@ npm test
 
 ##  Monitoring
 
+### Real-time Monitoring
+
 Access monitoring dashboards:
 - **Application Metrics**: Built into each service dashboard
 - **Kafka Monitoring**: Available at service endpoints
 - **Database Metrics**: MongoDB built-in monitoring
+
+### Daily Operations Commands
+
+Common commands for day-to-day monitoring:
+
+```bash
+# Quick status check of all services
+docker-compose ps
+
+# View collected data in terminal
+./view_data.sh
+
+# Check service health
+curl http://localhost:8001/status | python -m json.tool  # Data Collector
+curl http://localhost:8002/status | python -m json.tool  # Data Processor
+
+# View live logs
+docker-compose logs -f data-collector
+docker-compose logs -f data-processor
+
+# Monitor resource usage
+docker stats
+
+# Check Kafka message flow
+docker exec crypto-kafka kafka-consumer-groups --describe --group crypto-viz-processor-group --bootstrap-server localhost:9092
+
+# Quick MongoDB check
+docker exec crypto-mongodb mongosh -u username -p password --authenticationDatabase admin cryptoviz --eval "db.processed_data.countDocuments()"
+```
 
 ##  Security
 
@@ -314,17 +479,189 @@ This project is part of a Big Data and AI training program.
 ### Common Issues
 
 1. **Kafka not ready**: Wait 30 seconds after starting infrastructure
-2. **Port conflicts**: Check if ports 3000-3002, 9092, 2181, 27017 are available
+2. **Port conflicts**: Check if ports 3000-3002, 8001-8002, 9092, 2181, 27017, 6379 are available
 3. **API rate limits**: Check your API keys and usage limits
 4. **Memory issues**: Ensure Docker has at least 4GB RAM allocated
+5. **MongoDB authentication**: Ensure MongoDB credentials match in `.env` and `docker-compose.yml`
 
-### Logs
+### Docker Management Commands
+
+#### Service Control
 ```bash
+# Start all services
+docker-compose up -d
+
+# Start specific service
+docker-compose up -d data-collector
+
+# Stop all services
+docker-compose stop
+
+# Stop specific service
+docker-compose stop data-processor
+
+# Restart a service
+docker-compose restart data-collector
+
+# Rebuild and restart a service
+docker-compose stop data-collector && docker-compose rm -f data-collector && docker-compose up -d --build data-collector
+```
+
+#### Service Status & Logs
+```bash
+# Check all service status
+docker-compose ps
+
 # View all service logs
 docker-compose logs -f
 
 # View specific service logs
-docker-compose logs -f web-scraper
+docker-compose logs -f data-collector
+docker-compose logs -f data-processor
+docker-compose logs -f api-backend
+docker-compose logs -f frontend
+
+# View last 100 lines of logs
+docker-compose logs --tail=100 data-processor
+
+# View logs from specific time
+docker-compose logs --since 30m data-collector
+```
+
+#### Container Management
+```bash
+# List all running containers
+docker ps
+
+# Access container shell
+docker exec -it crypto-data-collector bash
+docker exec -it crypto-data-processor bash
+docker exec -it crypto-mongodb bash
+
+# View container resource usage
+docker stats
+
+# Inspect container details
+docker inspect crypto-data-processor
+```
+
+#### Database Operations
+```bash
+# Access MongoDB shell
+docker exec -it crypto-mongodb mongosh -u username -p password --authenticationDatabase admin cryptoviz
+
+# Backup MongoDB data
+docker exec crypto-mongodb mongodump -u username -p password --authenticationDatabase admin --db cryptoviz --out /backup
+
+# Access Redis CLI
+docker exec -it crypto-redis redis-cli -a redis_password
+
+# Check Redis keys
+docker exec crypto-redis redis-cli -a redis_password KEYS '*'
+```
+
+#### Cleanup Commands
+```bash
+# Remove all stopped containers
+docker-compose down
+
+# Remove all containers and volumes (WARNING: deletes all data)
+docker-compose down -v
+
+# Remove specific volume
+docker volume rm t-dat-901-par_17_mongodb-data
+
+# Remove all unused Docker resources
+docker system prune -a
+
+# View Docker disk usage
+docker system df
+```
+
+#### Kafka Management
+```bash
+# List Kafka topics
+docker exec crypto-kafka kafka-topics --list --bootstrap-server localhost:9092
+
+# Describe a topic
+docker exec crypto-kafka kafka-topics --describe --topic crypto-raw-data --bootstrap-server localhost:9092
+
+# Consume messages from a topic
+docker exec crypto-kafka kafka-console-consumer --topic crypto-raw-data --bootstrap-server localhost:9092 --from-beginning
+
+# Check consumer groups
+docker exec crypto-kafka kafka-consumer-groups --list --bootstrap-server localhost:9092
+
+# View consumer group lag
+docker exec crypto-kafka kafka-consumer-groups --describe --group crypto-viz-processor-group --bootstrap-server localhost:9092
+```
+
+### Diagnostic Commands
+
+#### Check Service Health
+```bash
+# Quick health check all services
+curl http://localhost:8001/health  # Data Collector
+curl http://localhost:8002/health  # Data Processor
+curl http://localhost:3002/api/health  # API Backend
+curl http://localhost:3000  # Frontend
+
+# Detailed service status
+curl http://localhost:8001/status | python -m json.tool
+curl http://localhost:8002/status | python -m json.tool
+```
+
+#### Network Debugging
+```bash
+# List Docker networks
+docker network ls
+
+# Inspect crypto network
+docker network inspect crypto-viz-network
+
+# Check container connectivity
+docker exec crypto-data-collector ping -c 3 kafka
+docker exec crypto-data-processor ping -c 3 mongodb
+```
+
+#### Performance Monitoring
+```bash
+# Monitor container resource usage
+docker stats --no-stream
+
+# Monitor specific container
+docker stats crypto-data-processor --no-stream
+
+# View container processes
+docker top crypto-data-collector
+```
+
+### Reset Everything (Clean Start)
+
+If you need to completely reset the application:
+
+```bash
+# Stop all services
+docker-compose down
+
+# Remove all volumes (WARNING: deletes all data)
+docker-compose down -v
+
+# Remove Docker images
+docker-compose down --rmi all
+
+# Clean build cache
+docker builder prune -a
+
+# Start fresh
+docker-compose up --build -d
+
+# Wait for services to initialize
+sleep 30
+
+# Verify all services are running
+docker-compose ps
+./view_data.sh
 ```
 
 For more help, check the [troubleshooting guide](docs/troubleshooting.md).

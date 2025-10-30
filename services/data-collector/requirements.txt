@@ -2,6 +2,7 @@
 fastapi==0.104.1
 uvicorn[standard]==0.24.0
 pydantic==2.5.0
+pydantic-settings==2.1.0
 python-dotenv==1.0.0
 
 # Crypto data collection
@@ -15,7 +16,6 @@ kafka-python==2.0.2
 
 # Redis
 redis[hiredis]==5.0.1
-aioredis==2.0.1
 
 # Data processing
 pandas==2.1.4
