@@ -1,28 +1,12 @@
 import type { Metadata } from 'next'
 import { Inter } from 'next/font/google'
 import './globals.css'
-import { Providers } from './providers'
 
 const inter = Inter({ subsets: ['latin'] })
 
 export const metadata: Metadata = {
-  title: 'CRYPTO VIZ - Real-time Cryptocurrency Monitoring',
-  description: 'Real-time cryptocurrency monitoring and analytics platform with dynamic visualizations',
-  keywords: ['cryptocurrency', 'bitcoin', 'ethereum', 'real-time', 'monitoring', 'analytics'],
-  authors: [{ name: 'CRYPTO VIZ Team' }],
-  viewport: 'width=device-width, initial-scale=1',
-  robots: 'index, follow',
-  openGraph: {
-    title: 'CRYPTO VIZ - Real-time Cryptocurrency Monitoring',
-    description: 'Real-time cryptocurrency monitoring and analytics platform',
-    type: 'website',
-    locale: 'en_US',
-  },
-  twitter: {
-    card: 'summary_large_image',
-    title: 'CRYPTO VIZ',
-    description: 'Real-time cryptocurrency monitoring and analytics platform',
-  },
+  title: 'Crypto Viz - Monitoring en Temps Réel',
+  description: 'Plateforme de monitoring des cryptomonnaies en temps réel',
 }
 
 export default function RootLayout({
@@ -31,16 +15,13 @@ export default function RootLayout({
   children: React.ReactNode
 }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="fr">
       <body className={inter.className}>
-        <Providers>
-          <div className="min-h-screen bg-gradient-to-br from-gray-900 via-blue-900 to-purple-900">
-            <main className="container mx-auto px-4 py-8">
-              {children}
-            </main>
-          </div>
-        </Providers>
+        <div className="min-h-screen bg-gradient-to-br from-slate-900 via-purple-900 to-slate-900">
+          {children}
+        </div>
       </body>
     </html>
   )
 }
+
