@@ -91,20 +91,23 @@ export function CryptoChart({ symbol, name, currentPrice, changePercent, history
         padding: 12,
         callbacks: {
           title: (context) => {
-            const date = new Date(context[0].parsed.x)
-            return date.toLocaleString('fr-FR', {
+            const xValue = context[0].parsed.x;
+            const date = xValue != null ? new Date(xValue) : null;
+            return date ? date.toLocaleString('fr-FR', {
               day: '2-digit',
               month: 'short',
               hour: '2-digit',
               minute: '2-digit',
-            })
+            }) : "" ;
           },
           label: (context) => {
             const value = context.parsed.y
-            return `Prix: $${value.toLocaleString('en-US', { 
-              minimumFractionDigits: 2, 
-              maximumFractionDigits: 2 
-            })}`
+            return value != null
+              ? `Prix: $${value.toLocaleString('en-US', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2
+                })}`
+              : ''
           },
         },
       },
@@ -129,7 +132,6 @@ export function CryptoChart({ symbol, name, currentPrice, changePercent, history
         },
         grid: {
           color: 'rgba(255, 255, 255, 0.1)',
-          drawBorder: false,
         },
       },
       y: {
@@ -144,7 +146,7 @@ export function CryptoChart({ symbol, name, currentPrice, changePercent, history
         },
         grid: {
           color: 'rgba(255, 255, 255, 0.1)',
-          drawBorder: false,
+          // drawBorder: false,
         },
       },
     },
