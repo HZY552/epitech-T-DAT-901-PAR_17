@@ -16,6 +16,13 @@ class DatabaseService {
     logger.info('MongoDB connected');
   }
 
+  getDb() {
+    if (!this.db) {
+      throw new Error('MongoDB not connected');
+    }
+    return this.db;
+  }
+
   collection(name) {
     if (!this.db) {
       throw new Error('MongoDB not connected');

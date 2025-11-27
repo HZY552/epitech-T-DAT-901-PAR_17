@@ -1,88 +1,192 @@
 // src/services/webSocketService.js
 const logger = require('../utils/logger');
 
+const TRACKED_SYMBOLS = ['BTC', 'ETH', 'BNB', 'SOL', 'ADA'];
+const DEFAULT_EXCHANGE = 'okx';
+const UPDATE_INTERVAL = 30000; // 30 secondes
+
 class WebSocketService {
-    constructor(io, { redis }) {
+    constructor(io, { redis, database, kafka }) {
         this.io = io;
         this.redis = redis;
+        this.database = database;
+        this.kafka = kafka;
 
-        // 记录每个 socket 的定时器，方便断开时清理
-        this.intervals = new Map();
+        // Garde trace des abonnements de chaque socket
+        this.socketSubscriptions = new Map();
+        // Intervalle global pour envoyer les mises à jour
+        this.updateInterval = null;
     }
 
     initialize() {
         this.io.on('connection', (socket) => {
-            logger.info(`WebSocket client connected: ${socket.id}`);
+            logger.info(`✅ WebSocket client connected: ${socket.id}`);
 
-            // 客户端订阅市场数据
+            // Initialiser les abonnements pour ce socket
+            this.socketSubscriptions.set(socket.id, new Set());
+
+            // Événement: Subscribe à des symboles
+            socket.on('subscribe', ({ symbols }) => {
+                if (!symbols || !Array.isArray(symbols)) {
+                    logger.warn(`Invalid subscribe request from ${socket.id}`);
+                    return;
+                }
+
+                const subscriptions = this.socketSubscriptions.get(socket.id);
+                symbols.forEach(symbol => {
+                    subscriptions.add(symbol);
+                    logger.info(`Socket ${socket.id} subscribed to ${symbol}`);
+                });
+
+                // Envoyer immédiatement les données pour les nouveaux abonnements
+                this.sendImmediateUpdate(socket, symbols);
+            });
+
+            // Événement: Unsubscribe de symboles
+            socket.on('unsubscribe', ({ symbols }) => {
+                if (!symbols || !Array.isArray(symbols)) return;
+
+                const subscriptions = this.socketSubscriptions.get(socket.id);
+                symbols.forEach(symbol => {
+                    subscriptions.delete(symbol);
+                    logger.info(`Socket ${socket.id} unsubscribed from ${symbol}`);
+                });
+            });
+
+            // Événement: Subscribe legacy (compatibilité)
             socket.on('subscribe_market_data', ({ symbol, exchange }) => {
                 if (!symbol) return;
-
-                // 默认用 okx，你也可以从客户端传 exchange
-                const ex = exchange || 'okx';
-                const redisKey = `market_data:${ex}:${symbol}`;
-
-                logger.info(`Socket ${socket.id} subscribed to ${redisKey}`);
-
-                // 先清理旧的 interval
-                const oldInterval = this.intervals.get(socket.id);
-                if (oldInterval) {
-                    clearInterval(oldInterval);
-                }
-
-                // 立即推一次
-                this.sendMarketDataOnce(socket, redisKey);
-
-                // 每 1 秒推一次最新 Redis 数据
-                const interval = setInterval(() => {
-                    this.sendMarketDataOnce(socket, redisKey);
-                }, 1000);
-
-                this.intervals.set(socket.id, interval);
+                const subscriptions = this.socketSubscriptions.get(socket.id);
+                subscriptions.add(symbol);
+                logger.info(`Socket ${socket.id} subscribed to ${symbol} (legacy)`);
+                this.sendImmediateUpdate(socket, [symbol]);
             });
 
+            // Déconnexion
             socket.on('disconnect', () => {
-                logger.info(`WebSocket client disconnected: ${socket.id}`);
-                const interval = this.intervals.get(socket.id);
-                if (interval) {
-                    clearInterval(interval);
-                    this.intervals.delete(socket.id);
-                }
+                logger.info(`❌ WebSocket client disconnected: ${socket.id}`);
+                this.socketSubscriptions.delete(socket.id);
             });
         });
+
+        // Démarrer l'intervalle de mise à jour global
+        this.startUpdateInterval();
+        logger.info('WebSocket update interval started');
     }
 
-    async sendMarketDataOnce(socket, key) {
+    /**
+     * Envoie immédiatement les données pour les symboles spécifiés
+     */
+    async sendImmediateUpdate(socket, symbols) {
+        for (const symbol of symbols) {
+            await this.sendMarketDataToSocket(socket, symbol);
+        }
+    }
+
+    /**
+     * Démarre l'intervalle de mise à jour global
+     */
+    startUpdateInterval() {
+        this.updateInterval = setInterval(() => {
+            this.broadcastUpdates();
+        }, UPDATE_INTERVAL);
+    }
+
+    /**
+     * Diffuse les mises à jour à tous les clients connectés
+     */
+    async broadcastUpdates() {
+        const sockets = await this.io.fetchSockets();
+
+        for (const socket of sockets) {
+            const subscriptions = this.socketSubscriptions.get(socket.id);
+            if (!subscriptions || subscriptions.size === 0) continue;
+
+            for (const symbol of subscriptions) {
+                await this.sendMarketDataToSocket(socket, symbol);
+            }
+        }
+    }
+
+    /**
+     * Envoie les données de marché pour un symbole à un socket spécifique
+     */
+    async sendMarketDataToSocket(socket, symbol, exchange = DEFAULT_EXCHANGE) {
         try {
-            const raw = await this.redis.get(key); // 这里用你 RedisService 的 get 方法
-            if (!raw) {
-                // 没数据就算了，不报错
+            // Récupérer depuis Redis
+            const redisKey = `market_data:${exchange}:${symbol}/USDT`;
+            const realtimeData = await this.redis.getJson(redisKey);
+
+            if (!realtimeData) {
+                // Pas de données, on ne fait rien
                 return;
             }
 
-            let data;
-            try {
-                data = JSON.parse(raw);
-            } catch (e) {
-                data = raw;
-            }
+            // Récupérer les indicateurs techniques depuis MongoDB
+            const db = this.database.getDb();
+            const collection = db.collection('processed_data');
 
-            socket.emit('market_data_update', {
-                key,
-                data,
-                ts: new Date().toISOString()
+            const latestData = await collection
+                .find({ symbol: `${symbol}/USDT`, exchange })
+                .sort({ timestamp: -1 })
+                .limit(1)
+                .toArray();
+
+            // Construire la réponse
+            const dbData = latestData[0];
+            const marketData = {
+                symbol,
+                currentPrice: realtimeData.close || dbData?.raw_data?.close || dbData?.analytics?.price_analytics?.current_price || 0,
+                change24h: realtimeData.percentage || dbData?.raw_data?.percentage || 0,
+                volume24h: realtimeData.quote_volume || dbData?.raw_data?.quote_volume || 0,
+                high24h: realtimeData.high || dbData?.raw_data?.high || 0,
+                low24h: realtimeData.low || dbData?.raw_data?.low || 0,
+                lastUpdate: new Date().toISOString(),
+                indicators: dbData?.indicators || {},
+            };
+
+            // Émettre l'événement 'market-data'
+            socket.emit('market-data', marketData);
+
+            // Émettre également 'price-update' pour compatibilité
+            socket.emit('price-update', {
+                symbol,
+                price: marketData.currentPrice,
+                change: marketData.change24h,
+                timestamp: marketData.lastUpdate,
             });
+
+            // Legacy event (compatibilité)
+            socket.emit('market_data_update', {
+                key: redisKey,
+                data: marketData,
+                ts: marketData.lastUpdate,
+            });
+
         } catch (err) {
-            logger.error('Error sending market data via WebSocket:', err);
+            logger.error(`Error sending market data for ${symbol}:`, err);
         }
     }
 
+    /**
+     * Diffuse une alerte à tous les clients connectés
+     */
+    broadcastAlert(alert) {
+        this.io.emit('alert-triggered', alert);
+        logger.info(`Alert broadcasted: ${alert.type} for ${alert.symbol}`);
+    }
+
     async cleanup() {
-        // 服务器关闭时清理所有 interval
-        for (const interval of this.intervals.values()) {
-            clearInterval(interval);
+        // Arrêter l'intervalle de mise à jour
+        if (this.updateInterval) {
+            clearInterval(this.updateInterval);
+            this.updateInterval = null;
         }
-        this.intervals.clear();
+
+        // Nettoyer les abonnements
+        this.socketSubscriptions.clear();
+
+        logger.info('WebSocket service cleaned up');
     }
 }
 

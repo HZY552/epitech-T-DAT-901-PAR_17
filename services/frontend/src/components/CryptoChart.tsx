@@ -46,12 +46,19 @@ export function CryptoChart({ symbol, name, currentPrice, changePercent, history
     setIsClient(true)
   }, [])
 
+  // Mettre à jour le graphique quand l'historique ou le prix change
+  useEffect(() => {
+    if (chartRef.current) {
+      chartRef.current.update('none') // 'none' pour mise à jour sans animation
+    }
+  }, [history, currentPrice])
+
   const data = {
     labels: history.map(h => h.timestamp),
     datasets: [
       {
         label: `${symbol} Prix`,
-        data: history.map(h => h.close),
+        data: history.map(h => h.price || h.close),
         borderColor: changePercent >= 0 ? 'rgb(34, 197, 94)' : 'rgb(239, 68, 68)',
         backgroundColor: changePercent >= 0 
           ? 'rgba(34, 197, 94, 0.2)' 

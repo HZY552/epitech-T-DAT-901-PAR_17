@@ -3,16 +3,17 @@
 import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { CryptoChart } from '@/components/CryptoChart'
-import { getAllCryptos, getMarketData, generateRealtimeUpdate } from '@/lib/fixtures'
-import { Crypto, MarketData } from '@/types/crypto'
+import { useMarketData } from '@/hooks/useMarketData'
+import { wsClient, API_CONFIG } from '@/lib/api'
+import { Crypto } from '@/types/crypto'
 
 export default function HomePage() {
+  const { cryptos: initialCryptos, marketDataMap: initialMarketDataMap, isLoading, error } = useMarketData()
   const [cryptos, setCryptos] = useState<Crypto[]>([])
-  const [marketDataMap, setMarketDataMap] = useState<Map<string, MarketData>>(new Map())
-  const [isLoading, setIsLoading] = useState(true)
+  const [marketDataMap, setMarketDataMap] = useState(initialMarketDataMap)
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null)
   const [mounted, setMounted] = useState(false)
-  const isConnected = true
+  const [isConnected, setIsConnected] = useState(false)
 
   // Éviter l'erreur d'hydratation
   useEffect(() => {
@@ -20,76 +21,151 @@ export default function HomePage() {
     setLastUpdate(new Date())
   }, [])
 
-  // Charger les données initiales
+  // Initialiser les cryptos et marketDataMap
   useEffect(() => {
-    const initialCryptos = getAllCryptos()
-    setCryptos(initialCryptos)
+    if (initialCryptos.length > 0) {
+      setCryptos(initialCryptos)
+    }
+  }, [initialCryptos])
 
-    // Charger l'historique pour chaque crypto
-    const dataMap = new Map<string, MarketData>()
-    initialCryptos.forEach(crypto => {
-      const data = getMarketData(crypto.symbol)
-      if (data) {
-        dataMap.set(crypto.symbol, data)
+  useEffect(() => {
+    setMarketDataMap(initialMarketDataMap)
+  }, [initialMarketDataMap])
+
+  // Configurer la connexion WebSocket
+  useEffect(() => {
+    if (API_CONFIG.useMockData) {
+      console.log('📦 Mode mock data activé - pas de WebSocket')
+      return
+    }
+
+    console.log('🔌 Connexion au WebSocket...')
+
+    // Se connecter au WebSocket
+    wsClient.connect()
+
+    // Vérifier la connexion
+    const checkConnection = setInterval(() => {
+      setIsConnected(wsClient.isConnected())
+    }, 1000)
+
+    // Souscrire aux symboles une fois connecté
+    setTimeout(() => {
+      if (wsClient.isConnected()) {
+        const symbols = initialCryptos.map(c => c.symbol)
+        console.log('📡 Souscription aux symboles:', symbols)
+        wsClient.subscribe(symbols)
       }
-    })
-    setMarketDataMap(dataMap)
-    setIsLoading(false)
-  }, [])
+    }, 1000)
 
-  // Simuler les mises à jour en temps réel toutes les 30 secondes
-  useEffect(() => {
-    if (cryptos.length === 0) return
+    // Écouter les mises à jour de prix
+    const unsubscribePrice = wsClient.onPriceUpdate((data) => {
+      console.log('💰 Mise à jour de prix reçue:', data)
 
-    console.log('🔄 Démarrage de l\'intervalle de mise à jour (30s)')
-    
-    const interval = setInterval(() => {
-      console.log('📊 Mise à jour des données...', new Date().toLocaleTimeString())
-      
-      // Mettre à jour les prix
-      setCryptos(prevCryptos => 
-        prevCryptos.map(crypto => {
-          const update = generateRealtimeUpdate(crypto.symbol)
-          return update ? { ...crypto, ...update } : crypto
-        })
+      const crypto = cryptos.find(c => c.symbol === data.symbol)
+
+      setCryptos(prev =>
+        prev.map(c =>
+          c.symbol === data.symbol
+            ? {
+                ...c,
+                price: data.price,
+                changePercent24h: data.change || c.changePercent24h
+              }
+            : c
+        )
       )
 
-      // Ajouter un nouveau point à l'historique de chaque crypto
-      setMarketDataMap(prevMap => {
-        const newMap = new Map(prevMap)
-        
-        prevMap.forEach((data, symbol) => {
-          const crypto = cryptos.find(c => c.symbol === symbol)
-          if (crypto && data) {
+      // Ajouter un nouveau point à l'historique
+      if (crypto) {
+        setMarketDataMap(prev => {
+          const newMap = new Map(prev)
+          const existingData = newMap.get(data.symbol)
+
+          if (existingData) {
             const newPoint = {
               timestamp: Date.now(),
-              open: crypto.price,
+              price: data.price,
+              open: data.price,
               high: crypto.high24h,
               low: crypto.low24h,
-              close: crypto.price,
+              close: data.price,
               volume: crypto.volume24h,
             }
-            
-            // Garder seulement les 50 derniers points
-            const updatedHistory = [...data.history.slice(-49), newPoint]
-            newMap.set(symbol, {
-              ...data,
+
+            // Garder seulement les 100 derniers points
+            const updatedHistory = [...existingData.history.slice(-99), newPoint]
+
+            newMap.set(data.symbol, {
+              ...existingData,
               history: updatedHistory,
             })
           }
+
+          return newMap
         })
-        
+      }
+
+      setLastUpdate(new Date())
+    })
+
+    // Écouter les données de marché
+    const unsubscribeMarket = wsClient.onMarketData((data) => {
+      console.log('📊 Données de marché reçues:', data)
+      setCryptos(prev =>
+        prev.map(crypto =>
+          crypto.symbol === data.symbol
+            ? {
+                ...crypto,
+                price: data.currentPrice,
+                changePercent24h: data.change24h,
+                volume24h: data.volume24h,
+                high24h: data.high24h,
+                low24h: data.low24h,
+              }
+            : crypto
+        )
+      )
+
+      // Ajouter un nouveau point à l'historique du graphique
+      setMarketDataMap(prev => {
+        const newMap = new Map(prev)
+        const existingData = newMap.get(data.symbol)
+
+        if (existingData) {
+          const newPoint = {
+            timestamp: Date.now(),
+            price: data.currentPrice,
+            open: data.currentPrice,
+            high: data.high24h,
+            low: data.low24h,
+            close: data.currentPrice,
+            volume: data.volume24h,
+          }
+
+          // Garder seulement les 100 derniers points
+          const updatedHistory = [...existingData.history.slice(-99), newPoint]
+
+          newMap.set(data.symbol, {
+            ...existingData,
+            history: updatedHistory,
+          })
+        }
+
         return newMap
       })
 
       setLastUpdate(new Date())
-    }, 30000) // 30 secondes
+    })
 
+    // Cleanup à la déconnexion
     return () => {
-      console.log('🛑 Arrêt de l\'intervalle')
-      clearInterval(interval)
+      clearInterval(checkConnection)
+      unsubscribePrice()
+      unsubscribeMarket()
+      wsClient.disconnect()
     }
-  }, [cryptos])
+  }, [initialCryptos, API_CONFIG.useMockData])
 
   return (
     <div className="container mx-auto px-4 py-8">

@@ -4,16 +4,16 @@
 
 export const API_CONFIG = {
   // URL de base de l'API REST
-  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001',
-  
+  baseURL: process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3002',
+
   // URL du WebSocket
-  wsURL: process.env.NEXT_PUBLIC_WS_URL || 'http://localhost:3001',
-  
+  wsURL: process.env.NEXT_PUBLIC_WS_URL || 'http://localhost:3002',
+
   // Timeout pour les requêtes (en ms)
   timeout: 30000,
-  
+
   // Mode de développement (fixtures vs API réelle)
-  useMockData: process.env.NEXT_PUBLIC_USE_MOCK_DATA === 'true' || true,
+  useMockData: process.env.NEXT_PUBLIC_USE_MOCK_DATA === 'true',
 }
 
 export const API_ENDPOINTS = {
