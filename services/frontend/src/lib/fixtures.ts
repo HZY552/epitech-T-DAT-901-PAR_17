@@ -68,7 +68,7 @@ export function generatePriceHistory(
 ): PriceHistory[] {
   const history: PriceHistory[] = []
   const now = Date.now()
-  const intervalMs = 5 * 60000 // 5 minutes entre chaque point (au lieu de 1)
+  const intervalMs = 30 * 1000 // 30 secondes entre chaque point
 
   let currentPrice = basePrice
 

@@ -19,6 +19,11 @@ export function useRealtimeUpdates({
   onMarketDataUpdate,
 }: UseRealtimeUpdatesProps) {
   const intervalRef = useRef<NodeJS.Timeout | null>(null)
+  const cryptosRef = useRef(cryptos)
+
+  useEffect(() => {
+    cryptosRef.current = cryptos
+  }, [cryptos])
 
   useEffect(() => {
     if (API_CONFIG.useMockData) {
@@ -34,7 +39,7 @@ export function useRealtimeUpdates({
         onMarketDataUpdate(prevMap => {
           const newMap = new Map(prevMap)
           prevMap.forEach((data, symbol) => {
-            const crypto = cryptos.find(c => c.symbol === symbol)
+            const crypto = cryptosRef.current.find(c => c.symbol === symbol)
             if (crypto) {
               const newPoint = {
                 timestamp: Date.now(),
@@ -66,7 +71,7 @@ export function useRealtimeUpdates({
       wsClient.connect()
 
       // Souscrire à tous les symboles
-      const symbols = cryptos.map(c => c.symbol)
+      const symbols = cryptosRef.current.map(c => c.symbol)
       wsClient.subscribe(symbols)
 
       // Écouter les mises à jour de prix
@@ -107,11 +112,13 @@ export function useRealtimeUpdates({
 
       return () => {
         unsubscribePriceUpdate()
-        wsClient.unsubscribe(symbols)
-        wsClient.disconnect()
+        if (wsClient.isConnected()) {
+             wsClient.unsubscribe(symbols)
+             wsClient.disconnect()
+        }
       }
     }
-  }, [cryptos, onCryptosUpdate, onMarketDataUpdate])
+  }, [onCryptosUpdate, onMarketDataUpdate])
 
   return {
     isConnected: API_CONFIG.useMockData ? true : wsClient.isConnected(),

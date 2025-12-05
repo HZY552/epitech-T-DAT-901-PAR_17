@@ -105,6 +105,7 @@ export function CryptoChart({ symbol, name, currentPrice, changePercent, history
               month: 'short',
               hour: '2-digit',
               minute: '2-digit',
+              second: '2-digit',
             }) : "" ;
           },
           label: (context) => {
@@ -123,13 +124,13 @@ export function CryptoChart({ symbol, name, currentPrice, changePercent, history
       x: {
         type: 'time',
         time: {
-          unit: 'hour',
+          unit: 'minute',
           displayFormats: {
-            minute: 'HH:mm',
+            minute: 'HH:mm:ss',
             hour: 'HH:mm',
             day: 'dd MMM',
           },
-          tooltipFormat: 'dd MMM HH:mm',
+          tooltipFormat: 'dd MMM HH:mm:ss',
         },
         ticks: {
           color: 'rgba(255, 255, 255, 0.7)',
