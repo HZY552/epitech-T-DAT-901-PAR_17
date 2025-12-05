@@ -46,12 +46,19 @@ export function CryptoChart({ symbol, name, currentPrice, changePercent, history
     setIsClient(true)
   }, [])
 
+  // Mettre à jour le graphique quand l'historique ou le prix change
+  useEffect(() => {
+    if (chartRef.current) {
+      chartRef.current.update('none') // 'none' pour mise à jour sans animation
+    }
+  }, [history, currentPrice])
+
   const data = {
     labels: history.map(h => h.timestamp),
     datasets: [
       {
         label: `${symbol} Prix`,
-        data: history.map(h => h.close),
+        data: history.map(h => h.price || h.close),
         borderColor: changePercent >= 0 ? 'rgb(34, 197, 94)' : 'rgb(239, 68, 68)',
         backgroundColor: changePercent >= 0 
           ? 'rgba(34, 197, 94, 0.2)' 
@@ -91,20 +98,24 @@ export function CryptoChart({ symbol, name, currentPrice, changePercent, history
         padding: 12,
         callbacks: {
           title: (context) => {
-            const date = new Date(context[0].parsed.x)
-            return date.toLocaleString('fr-FR', {
+            const xValue = context[0].parsed.x;
+            const date = xValue != null ? new Date(xValue) : null;
+            return date ? date.toLocaleString('fr-FR', {
               day: '2-digit',
               month: 'short',
               hour: '2-digit',
               minute: '2-digit',
-            })
+              second: '2-digit',
+            }) : "" ;
           },
           label: (context) => {
             const value = context.parsed.y
-            return `Prix: $${value.toLocaleString('en-US', { 
-              minimumFractionDigits: 2, 
-              maximumFractionDigits: 2 
-            })}`
+            return value != null
+              ? `Prix: $${value.toLocaleString('en-US', {
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2
+                })}`
+              : ''
           },
         },
       },
@@ -113,13 +124,13 @@ export function CryptoChart({ symbol, name, currentPrice, changePercent, history
       x: {
         type: 'time',
         time: {
-          unit: 'hour',
+          unit: 'minute',
           displayFormats: {
-            minute: 'HH:mm',
+            minute: 'HH:mm:ss',
             hour: 'HH:mm',
             day: 'dd MMM',
           },
-          tooltipFormat: 'dd MMM HH:mm',
+          tooltipFormat: 'dd MMM HH:mm:ss',
         },
         ticks: {
           color: 'rgba(255, 255, 255, 0.7)',
@@ -129,7 +140,6 @@ export function CryptoChart({ symbol, name, currentPrice, changePercent, history
         },
         grid: {
           color: 'rgba(255, 255, 255, 0.1)',
-          drawBorder: false,
         },
       },
       y: {
@@ -144,7 +154,7 @@ export function CryptoChart({ symbol, name, currentPrice, changePercent, history
         },
         grid: {
           color: 'rgba(255, 255, 255, 0.1)',
-          drawBorder: false,
+          // drawBorder: false,
         },
       },
     },

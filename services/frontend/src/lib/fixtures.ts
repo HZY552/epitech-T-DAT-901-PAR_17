@@ -68,7 +68,7 @@ export function generatePriceHistory(
 ): PriceHistory[] {
   const history: PriceHistory[] = []
   const now = Date.now()
-  const intervalMs = 5 * 60000 // 5 minutes entre chaque point (au lieu de 1)
+  const intervalMs = 30 * 1000 // 30 secondes entre chaque point
 
   let currentPrice = basePrice
 
@@ -161,7 +161,7 @@ export function generateRealtimeUpdate(symbol: string): Partial<Crypto> | null {
   return {
     symbol,
     price: newPrice,
-    change24h: crypto.change24h + change,
+    change24h: (crypto.change24h ?? 0) + change,
     changePercent24h: crypto.changePercent24h + changePercent,
     lastUpdate: new Date(),
   }
