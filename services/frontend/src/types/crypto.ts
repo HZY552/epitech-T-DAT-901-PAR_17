@@ -57,8 +57,10 @@ export interface ApiCrypto {
 }
 
 export interface ApiMarketData {
+  id?: number
   symbol: string
   name: string
+  logo?: string
   currentPrice: number
   change24h: number
   volume24h: number

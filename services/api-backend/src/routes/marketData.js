@@ -1,23 +1,72 @@
 const express = require('express');
 const router = express.Router();
 
-const TRACKED_SYMBOLS = ['BTC', 'ETH', 'BNB', 'SOL', 'ADA'];
-const DEFAULT_EXCHANGE = 'okx';
+const TRACKED_SYMBOLS = ['BTC', 'ETH', 'BNB', 'ADA', 'SOL', 'XRP', 'DOGE', 'AVAX', 'DOT', 'MATIC', 'LINK', 'UNI', 'LTC', 'ATOM', 'NEAR'];
+const DEFAULT_EXCHANGE = 'binance';
 
 /**
  * GET /api/market-data/all
- * Récupère toutes les cryptos suivies
+ * Récupère toutes les cryptos suivies avec leurs données de marché
  */
 router.get('/all', async (req, res, next) => {
   try {
-    const cryptos = TRACKED_SYMBOLS.map((symbol, index) => ({
-      id: index + 1,
-      symbol,
-      name: getFullName(symbol),
-      logo: getLogoUrl(symbol),
-    }));
+    const { exchange = DEFAULT_EXCHANGE } = req.query;
+    const services = req.app.locals.services;
+    const redis = services.redis;
+    const database = services.database;
+    const db = database.getDb();
+    const collection = db.collection('processed_data');
 
-    res.json(cryptos);
+    // Récupérer les données pour chaque crypto en parallèle
+    const cryptosData = await Promise.all(
+      TRACKED_SYMBOLS.map(async (symbol, index) => {
+        try {
+          // Récupérer depuis Redis (données en temps réel)
+          const key = `market_data:${exchange}:${symbol}/USDT`;
+          const realtimeData = await redis.getJson(key);
+
+          // Récupérer depuis MongoDB (dernières données avec indicateurs)
+          const latestData = await collection
+            .find({ symbol: `${symbol}/USDT`, exchange })
+            .sort({ timestamp: -1 })
+            .limit(1)
+            .toArray();
+
+          const dbData = latestData[0];
+
+          return {
+            id: index + 1,
+            symbol,
+            name: getFullName(symbol),
+            logo: getLogoUrl(symbol),
+            currentPrice: realtimeData?.close || dbData?.raw_data?.close || dbData?.analytics?.price_analytics?.current_price || 0,
+            change24h: realtimeData?.percentage || dbData?.raw_data?.percentage || 0,
+            volume24h: realtimeData?.quote_volume || dbData?.raw_data?.quote_volume || 0,
+            high24h: realtimeData?.high || dbData?.raw_data?.high || 0,
+            low24h: realtimeData?.low || dbData?.raw_data?.low || 0,
+            marketCap: 0,
+            lastUpdate: new Date().toISOString(),
+          };
+        } catch (err) {
+          console.error(`Error fetching data for ${symbol}:`, err);
+          return {
+            id: index + 1,
+            symbol,
+            name: getFullName(symbol),
+            logo: getLogoUrl(symbol),
+            currentPrice: 0,
+            change24h: 0,
+            volume24h: 0,
+            high24h: 0,
+            low24h: 0,
+            marketCap: 0,
+            lastUpdate: new Date().toISOString(),
+          };
+        }
+      })
+    );
+
+    res.json(cryptosData);
   } catch (err) {
     next(err);
   }
@@ -171,8 +220,18 @@ function getFullName(symbol) {
     BTC: 'Bitcoin',
     ETH: 'Ethereum',
     BNB: 'Binance Coin',
-    SOL: 'Solana',
     ADA: 'Cardano',
+    SOL: 'Solana',
+    XRP: 'Ripple',
+    DOGE: 'Dogecoin',
+    AVAX: 'Avalanche',
+    DOT: 'Polkadot',
+    MATIC: 'Polygon',
+    LINK: 'Chainlink',
+    UNI: 'Uniswap',
+    LTC: 'Litecoin',
+    ATOM: 'Cosmos',
+    NEAR: 'Near Protocol',
   };
   return names[symbol] || symbol;
 }

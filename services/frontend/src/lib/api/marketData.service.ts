@@ -11,7 +11,7 @@ export class MarketDataService {
    * Récupérer toutes les cryptos
    */
   async getAllCryptos(): Promise<Crypto[]> {
-    const apiCryptos = await apiClient.get<ApiCrypto[]>(API_ENDPOINTS.getAllCryptos)
+    const apiCryptos = await apiClient.get<ApiMarketData[]>(API_ENDPOINTS.getAllCryptos)
 
     // Convertir les données de l'API vers le format Crypto
     return apiCryptos.map(apiCrypto => ({
@@ -19,13 +19,13 @@ export class MarketDataService {
       symbol: apiCrypto.symbol,
       name: apiCrypto.name,
       logo: apiCrypto.logo,
-      price: 0,
-      changePercent24h: 0,
-      volume24h: 0,
-      marketCap: 0,
-      high24h: 0,
-      low24h: 0,
-      lastUpdate: new Date(),
+      price: apiCrypto.currentPrice || 0,
+      changePercent24h: apiCrypto.change24h || 0,
+      volume24h: apiCrypto.volume24h || 0,
+      marketCap: apiCrypto.marketCap || 0,
+      high24h: apiCrypto.high24h || 0,
+      low24h: apiCrypto.low24h || 0,
+      lastUpdate: new Date(apiCrypto.lastUpdate),
     }))
   }
 

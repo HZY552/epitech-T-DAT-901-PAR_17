@@ -31,7 +31,11 @@ class Settings(BaseSettings):
     # Collection settings
     collection_interval: int = Field(default=30, env="COLLECTION_INTERVAL")  # seconds
     symbols_to_collect: List[str] = Field(
-        default=["BTC/USDT", "ETH/USDT", "BNB/USDT", "ADA/USDT", "SOL/USDT"],
+        default=[
+            "BTC/USDT", "ETH/USDT", "BNB/USDT", "ADA/USDT", "SOL/USDT",
+            "XRP/USDT", "DOGE/USDT", "AVAX/USDT", "DOT/USDT", "MATIC/USDT",
+            "LINK/USDT", "UNI/USDT", "LTC/USDT", "ATOM/USDT", "NEAR/USDT"
+        ],
         env="SYMBOLS_TO_COLLECT"
     )
     exchanges_to_use: List[str] = Field(
