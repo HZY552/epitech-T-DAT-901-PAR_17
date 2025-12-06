@@ -1,160 +1,281 @@
 'use client'
 
-import { useState, useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
-import { TrendingUp, Activity, AlertCircle, BarChart3 } from 'lucide-react'
-
-import { Dashboard } from '@/components/Dashboard'
-import { MarketOverview } from '@/components/MarketOverview'
-import { PriceChart } from '@/components/PriceChart'
-import { TechnicalIndicators } from '@/components/TechnicalIndicators'
-import { AlertsPanel } from '@/components/AlertsPanel'
-import { useWebSocket } from '@/hooks/useWebSocket'
+import { CryptoChart } from '@/components/CryptoChart'
 import { useMarketData } from '@/hooks/useMarketData'
+import { wsClient, API_CONFIG } from '@/lib/api'
+import { Crypto } from '@/types/crypto'
 
 export default function HomePage() {
-  const [selectedSymbol, setSelectedSymbol] = useState('BTC/USDT')
-  const [timeframe, setTimeframe] = useState('1h')
+  const { cryptos: initialCryptos, marketDataMap: initialMarketDataMap, isLoading, error } = useMarketData()
+  const [cryptos, setCryptos] = useState<Crypto[]>([])
+  const [marketDataMap, setMarketDataMap] = useState(initialMarketDataMap)
+  const [lastUpdate, setLastUpdate] = useState<Date | null>(null)
+  const [mounted, setMounted] = useState(false)
+  const [isConnected, setIsConnected] = useState(false)
 
-  // WebSocket connection for real-time data
-  const { isConnected, marketData, alerts } = useWebSocket()
+  // Éviter l'erreur d'hydratation
+  useEffect(() => {
+    setMounted(true)
+    setLastUpdate(new Date())
+  }, [])
 
-  // Market data fetching
-  const { data: historicalData, isLoading } = useMarketData(selectedSymbol, timeframe)
-
-  const stats = [
-    {
-      label: 'Total Value',
-      value: '$2.1T',
-      change: '+5.2%',
-      icon: TrendingUp,
-      positive: true
-    },
-    {
-      label: 'Active Pairs',
-      value: '1,234',
-      change: '+12',
-      icon: Activity,
-      positive: true
-    },
-    {
-      label: 'Alerts',
-      value: alerts?.length || 0,
-      change: '-2',
-      icon: AlertCircle,
-      positive: false
-    },
-    {
-      label: 'Volume 24h',
-      value: '$89.2B',
-      change: '+8.1%',
-      icon: BarChart3,
-      positive: true
+  // Initialiser les cryptos et marketDataMap
+  useEffect(() => {
+    if (initialCryptos.length > 0) {
+      setCryptos(initialCryptos)
     }
-  ]
+  }, [initialCryptos])
+
+  useEffect(() => {
+    setMarketDataMap(initialMarketDataMap)
+  }, [initialMarketDataMap])
+
+  // Configurer la connexion WebSocket
+  useEffect(() => {
+    if (API_CONFIG.useMockData) {
+      console.log('📦 Mode mock data activé - pas de WebSocket')
+      return
+    }
+
+    console.log('🔌 Connexion au WebSocket...')
+
+    // Se connecter au WebSocket
+    wsClient.connect()
+
+    // Vérifier la connexion
+    const checkConnection = setInterval(() => {
+      setIsConnected(wsClient.isConnected())
+    }, 1000)
+
+    // Souscrire aux symboles une fois connecté
+    setTimeout(() => {
+      if (wsClient.isConnected()) {
+        const symbols = initialCryptos.map(c => c.symbol)
+        console.log('📡 Souscription aux symboles:', symbols)
+        wsClient.subscribe(symbols)
+      }
+    }, 1000)
+
+    // Écouter les mises à jour de prix
+    const unsubscribePrice = wsClient.onPriceUpdate((data) => {
+      console.log('💰 Mise à jour de prix reçue:', data)
+
+      const crypto = cryptos.find(c => c.symbol === data.symbol)
+
+      setCryptos(prev =>
+        prev.map(c =>
+          c.symbol === data.symbol
+            ? {
+                ...c,
+                price: data.price,
+                changePercent24h: data.change || c.changePercent24h
+              }
+            : c
+        )
+      )
+
+      // Ajouter un nouveau point à l'historique
+      if (crypto) {
+        setMarketDataMap(prev => {
+          const newMap = new Map(prev)
+          const existingData = newMap.get(data.symbol)
+
+          if (existingData) {
+            const newPoint = {
+              timestamp: Date.now(),
+              price: data.price,
+              open: data.price,
+              high: crypto.high24h,
+              low: crypto.low24h,
+              close: data.price,
+              volume: crypto.volume24h,
+            }
+
+            // Garder seulement les 100 derniers points
+            const updatedHistory = [...existingData.history.slice(-99), newPoint]
+
+            newMap.set(data.symbol, {
+              ...existingData,
+              history: updatedHistory,
+            })
+          }
+
+          return newMap
+        })
+      }
+
+      setLastUpdate(new Date())
+    })
+
+    // Écouter les données de marché
+    const unsubscribeMarket = wsClient.onMarketData((data) => {
+      console.log('📊 Données de marché reçues:', data)
+      setCryptos(prev =>
+        prev.map(crypto =>
+          crypto.symbol === data.symbol
+            ? {
+                ...crypto,
+                price: data.currentPrice,
+                changePercent24h: data.change24h,
+                volume24h: data.volume24h,
+                high24h: data.high24h,
+                low24h: data.low24h,
+              }
+            : crypto
+        )
+      )
+
+      // Ajouter un nouveau point à l'historique du graphique
+      setMarketDataMap(prev => {
+        const newMap = new Map(prev)
+        const existingData = newMap.get(data.symbol)
+
+        if (existingData) {
+          const newPoint = {
+            timestamp: Date.now(),
+            price: data.currentPrice,
+            open: data.currentPrice,
+            high: data.high24h,
+            low: data.low24h,
+            close: data.currentPrice,
+            volume: data.volume24h,
+          }
+
+          // Garder seulement les 100 derniers points
+          const updatedHistory = [...existingData.history.slice(-99), newPoint]
+
+          newMap.set(data.symbol, {
+            ...existingData,
+            history: updatedHistory,
+          })
+        }
+
+        return newMap
+      })
+
+      setLastUpdate(new Date())
+    })
+
+    // Cleanup à la déconnexion
+    return () => {
+      clearInterval(checkConnection)
+      unsubscribePrice()
+      unsubscribeMarket()
+      wsClient.disconnect()
+    }
+  }, [initialCryptos, API_CONFIG.useMockData])
 
   return (
-    <div className="space-y-8">
+    <div className="container mx-auto px-4 py-8">
       {/* Header */}
-      <motion.div
-        initial={{ opacity: 0, y: -20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5 }}
-        className="text-center"
-      >
-        <h1 className="text-4xl md:text-6xl font-bold text-white mb-4">
-          CRYPTO VIZ
+      <div className="text-center mb-12">
+        <h1 className="text-5xl font-bold mb-4 bg-gradient-to-r from-blue-400 via-purple-500 to-pink-500 bg-clip-text text-transparent">
+          Crypto Viz
         </h1>
-        <p className="text-xl text-gray-300 mb-2">
-          Real-time Cryptocurrency Monitoring Platform
+        <p className="text-xl text-gray-300">
+          Monitoring des cryptomonnaies en temps réel
         </p>
-        <div className="flex items-center justify-center space-x-2">
-          <div className={`w-3 h-3 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'}`} />
+        <div className="mt-4 flex items-center justify-center space-x-2">
+          <div className={`w-2 h-2 rounded-full animate-pulse ${isConnected ? 'bg-green-500' : 'bg-red-500'}`} />
           <span className="text-sm text-gray-400">
-            {isConnected ? 'Connected' : 'Disconnected'}
+            {isConnected 
+              ? mounted && lastUpdate 
+                ? `Données en temps réel - Dernière mise à jour: ${lastUpdate.toLocaleTimeString()}` 
+                : 'Données en temps réel'
+              : 'Connexion en cours...'}
           </span>
         </div>
-      </motion.div>
+      </div>
 
-      {/* Stats Grid */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.1 }}
-        className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6"
-      >
-        {stats.map((stat, index) => (
-          <motion.div
-            key={stat.label}
-            initial={{ opacity: 0, scale: 0.9 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.3, delay: index * 0.1 }}
-            className="bg-white/10 backdrop-blur-lg rounded-xl p-6 border border-white/20"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <stat.icon className="w-8 h-8 text-blue-400" />
-              <span className={`text-sm font-medium ${
-                stat.positive ? 'text-green-400' : 'text-red-400'
-              }`}>
-                {stat.change}
-              </span>
-            </div>
-            <h3 className="text-2xl font-bold text-white mb-1">{stat.value}</h3>
-            <p className="text-gray-400 text-sm">{stat.label}</p>
-          </motion.div>
-        ))}
-      </motion.div>
+      {/* Loading State */}
+      {isLoading && (
+        <div className="text-center text-gray-400">
+          <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-blue-500 mx-auto mb-4" />
+          <p>Chargement des données...</p>
+        </div>
+      )}
 
-      {/* Main Dashboard */}
-      <motion.div
-        initial={{ opacity: 0, y: 20 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: 0.5, delay: 0.2 }}
-      >
-        <Dashboard
-          selectedSymbol={selectedSymbol}
-          onSymbolChange={setSelectedSymbol}
-          timeframe={timeframe}
-          onTimeframeChange={setTimeframe}
-        />
-      </motion.div>
+      {/* Market Overview */}
+      {!isLoading && (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-4 mb-8">
+        {cryptos.map((crypto) => {
+          const isPositive = crypto.changePercent24h >= 0
+          return (
+            <motion.div
+              key={crypto.symbol}
+              initial={{ scale: 0.95, opacity: 0 }}
+              animate={{ scale: 1, opacity: 1 }}
+              whileHover={{ scale: 1.05 }}
+              transition={{ duration: 0.2 }}
+              className="bg-white/10 backdrop-blur-lg rounded-xl p-4 border border-white/20 hover:border-white/30 transition-all duration-300"
+            >
+              <div className="flex items-center justify-between mb-2">
+                <span className="text-sm text-gray-400 font-medium">{crypto.symbol}</span>
+                <motion.span
+                  key={crypto.changePercent24h}
+                  initial={{ scale: 1.2 }}
+                  animate={{ scale: 1 }}
+                  className={`text-xs font-medium px-2 py-1 rounded ${
+                    isPositive ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'
+                  }`}
+                >
+                  {isPositive ? '+' : ''}{crypto.changePercent24h.toFixed(2)}%
+                </motion.span>
+              </div>
+              <motion.div
+                key={crypto.price}
+                initial={{ scale: 1.1, color: isPositive ? '#22c55e' : '#ef4444' }}
+                animate={{ scale: 1, color: '#ffffff' }}
+                transition={{ duration: 0.3 }}
+                className="text-xl font-mono font-bold"
+              >
+                ${crypto.price.toLocaleString('en-US', { 
+                  minimumFractionDigits: 2,
+                  maximumFractionDigits: 2 
+                })}
+              </motion.div>
+              <div className="text-xs text-gray-400 mt-1">
+                Vol: ${(crypto.volume24h / 1e9).toFixed(2)}B
+              </div>
+            </motion.div>
+          )
+        })}
+      </div>
+      )}
 
-      {/* Content Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Left Column - Market Overview & Chart */}
-        <motion.div
-          initial={{ opacity: 0, x: -20 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.5, delay: 0.3 }}
-          className="lg:col-span-2 space-y-8"
-        >
-          {/* Market Overview */}
-          <MarketOverview marketData={marketData} />
+      {/* Charts Grid */}
+      {!isLoading && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {cryptos.map((crypto) => {
+          const marketData = marketDataMap.get(crypto.symbol)
+          if (!marketData) return null
 
-          {/* Price Chart */}
-          <PriceChart
-            symbol={selectedSymbol}
-            timeframe={timeframe}
-            data={historicalData}
-            isLoading={isLoading}
-            realtimeData={marketData?.find(data => data.symbol === selectedSymbol)}
-          />
-        </motion.div>
+          return (
+            <CryptoChart
+              key={crypto.symbol}
+              symbol={crypto.symbol}
+              name={crypto.name}
+              currentPrice={crypto.price}
+              changePercent={crypto.changePercent24h}
+              history={marketData.history}
+            />
+          )
+        })}
+      </div>
+      )}
 
-        {/* Right Column - Indicators & Alerts */}
-        <motion.div
-          initial={{ opacity: 0, x: 20 }}
-          animate={{ opacity: 1, x: 0 }}
-          transition={{ duration: 0.5, delay: 0.4 }}
-          className="space-y-8"
-        >
-          {/* Technical Indicators */}
-          <TechnicalIndicators symbol={selectedSymbol} />
-
-          {/* Alerts Panel */}
-          <AlertsPanel alerts={alerts} />
-        </motion.div>
+      {/* Footer Info */}
+      <div className="mt-12 text-center text-sm text-gray-500">
+        <p>
+          {process.env.NEXT_PUBLIC_USE_MOCK_DATA === 'true' 
+            ? 'Les données affichées sont des simulations à des fins de démonstration'
+            : 'Données en temps réel depuis l\'API'}
+        </p>
+        <p className="mt-1">Mise à jour automatique toutes les 30 secondes</p>
       </div>
     </div>
   )
 }
+

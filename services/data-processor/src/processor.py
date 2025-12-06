@@ -260,11 +260,19 @@ class DataProcessor:
     def _parse_raw_data(self, data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """Parse and validate raw market data"""
         try:
-            required_fields = ['symbol', 'exchange', 'timestamp', 'close', 'volume']
+            required_fields = ['symbol', 'exchange', 'timestamp', 'close']
             for field in required_fields:
                 if field not in data:
                     self.logger.warning(f"Missing required field: {field}")
                     return None
+
+            # Handle volume field - use base_volume if volume is null
+            if 'volume' not in data or data['volume'] is None:
+                if 'base_volume' in data:
+                    data['volume'] = data['base_volume']
+                else:
+                    self.logger.warning(f"Missing volume data for {data.get('symbol', 'unknown')}")
+                    data['volume'] = 0.0
 
             # Convert timestamp if needed
             if isinstance(data['timestamp'], str):
